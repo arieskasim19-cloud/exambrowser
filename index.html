@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ExamGuard Browser - Aplikasi Peserta Ujian</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow-x: hidden;
+        }
+        /* Animasi indikator rekaman aktif */
+        .rec-dot {
+            animation: blink 1.2s infinite;
+        }
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.2; }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+
+    <!-- SCREEN 1: LOGIN & PRE-FLIGHT CHECK (CAMERA + FULLSCREEN) -->
+    <div id="login-screen" class="flex-1 flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-6">
+            <div class="text-center space-y-2">
+                <div class="w-14 h-14 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center mx-auto text-2xl shadow-lg">
+                    <i class="fa-solid fa-lock"></i>
+                </div>
+                <h1 class="text-xl font-bold text-white">ExamGuard Browser</h1>
+                <p class="text-xs text-slate-400">Mode Ujian Terkunci & Pengawasan Kamera Langsung</p>
+            </div>
+
+            <!-- Camera Preview Check -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between text-xs">
+                    <span class="text-slate-400 font-medium">Verifikasi Kamera Pengawas</span>
+                    <span id="cam-status-badge" class="text-amber-400 font-semibold">Memeriksa Kamera...</span>
+                </div>
+                <div class="aspect-video bg-slate-950 rounded-2xl overflow-hidden border border-slate-800 relative flex items-center justify-center">
+                    <video id="preview-video" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
+                    <div id="cam-error-box" class="hidden absolute inset-0 bg-slate-950/90 p-4 flex flex-col items-center justify-center text-center space-y-2.5">
+                        <i class="fa-solid fa-video-slash text-rose-500 text-2xl"></i>
+                        <div class="space-y-0.5">
+                            <p id="cam-error-title" class="text-xs text-slate-200 font-semibold">Izin Kamera Diperlukan</p>
+                            <p id="cam-error-desc" class="text-[10px] text-slate-400">Klik tombol di bawah untuk mengizinkan akses kamera.</p>
+                        </div>
+                        <div class="flex flex-wrap justify-center gap-2 pt-1">
+                            <button type="button" onclick="initCamera()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white transition">Coba Lagi</button>
+                            <button type="button" onclick="enableFallbackCamera()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-medium text-slate-300 transition">Gunakan Kamera Virtual</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Form Identitas Peserta -->
+            <form id="login-form" onsubmit="startExamSession(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-400 mb-1">Nama Lengkap Peserta</label>
+                    <input type="text" id="input-name" required placeholder="Contoh: Budi Santoso" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">NIS / NIM / Nomor Ujian</label>
+                        <input type="text" id="input-nim" required placeholder="2026001" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-400 mb-1">Token Sesi</label>
+                        <input type="text" id="input-token" required value="UJIAN2026" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm font-mono uppercase text-indigo-400 focus:outline-none focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <div class="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-[11px] text-amber-300 space-y-1">
+                    <p class="font-semibold"><i class="fa-solid fa-shield-halved mr-1"></i> Aturan Keamanan ExamBrowser:</p>
+                    <ul class="list-disc list-inside text-amber-200/80 space-y-0.5">
+                        <li>Aplikasi akan masuk ke mode Layar Penuh (Fullscreen).</li>
+                        <li>Dilarang berpindah tab, membuka aplikasi lain, atau keluar fullscreen.</li>
+                        <li>Kamera Anda dipantau langsung oleh Admin selama ujian berlangsung.</li>
+                    </ul>
+                </div>
+
+                <button type="submit" id="btn-start-exam" disabled class="w-full py-3 rounded-xl bg-indigo-600 disabled:bg-slate-800 disabled:text-slate-500 hover:bg-indigo-500 text-white font-semibold text-sm shadow-lg shadow-indigo-500/25 transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <span>Mulai Ujian Sekarang</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- SCREEN 2: LOCKED EXAM WORKSPACE -->
+    <div id="exam-screen" class="hidden flex-1 flex flex-col h-screen overflow-hidden">
+        <!-- Secure Top Bar -->
+        <header class="bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex items-center justify-between gap-3 z-20">
+            <div class="flex items-center gap-3">
+                <span class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center gap-1.5">
+                    <i class="fa-solid fa-lock"></i> LOCKED MODE
+                </span>
+                <div>
+                    <h2 id="exam-header-title" class="text-xs sm:text-sm font-bold text-white truncate max-w-[200px] sm:max-w-md">Ujian Akhir Semester</h2>
+                    <p id="exam-student-info" class="text-[11px] text-slate-400">Peserta: -</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-3">
+                <!-- Warning Counter -->
+                <div id="warning-pill" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300">
+                    Pelanggaran: <span id="warning-count" class="text-emerald-400 font-bold">0</span>/<span id="max-warning-count">3</span>
+                </div>
+
+                <!-- Timer -->
+                <div class="px-3 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono text-xs sm:text-sm font-bold text-indigo-400">
+                    <i class="fa-regular fa-clock mr-1"></i><span id="exam-timer">60:00</span>
+                </div>
+
+                <!-- Finish Button -->
+                <button onclick="confirmFinishExam()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition">
+                    Selesai
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Exam Content Area -->
+        <div class="flex-1 relative bg-slate-950 overflow-y-auto">
+            <!-- Built-in CBT Questions Container -->
+            <div id="builtin-exam-container" class="max-w-3xl mx-auto p-6 space-y-6 pb-32">
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <span id="question-number" class="text-xs font-bold uppercase tracking-wider text-indigo-400">Soal 1 dari 5</span>
+                        <span class="text-xs text-slate-400">Pilihan Ganda</span>
+                    </div>
+                    <p id="question-text" class="text-base text-white font-medium leading-relaxed">Memuat soal...</p>
+                    <div id="options-list" class="space-y-2.5 pt-2"></div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                    <button onclick="prevQuestion()" id="btn-prev" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold disabled:opacity-40">
+                        <i class="fa-solid fa-arrow-left mr-1.5"></i> Sebelumnya
+                    </button>
+                    <div id="question-dots" class="flex gap-1.5"></div>
+                    <button onclick="nextQuestion()" id="btn-next" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold">
+                        Selanjutnya <i class="fa-solid fa-arrow-right ml-1.5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- External URL Iframe Container -->
+            <iframe id="external-exam-frame" class="hidden w-full h-full border-0 bg-white" sandbox="allow-forms allow-scripts allow-same-origin allow-popups"></iframe>
+
+            <!-- Floating Live Proctor Camera PIP (Picture-in-Picture) -->
+            <div class="fixed bottom-4 right-4 w-36 sm:w-44 bg-slate-900 border-2 border-indigo-500/60 rounded-2xl overflow-hidden shadow-2xl z-30">
+                <div class="aspect-video bg-black relative">
+                    <video id="active-video" autoplay playsinline muted class="w-full h-full object-cover transform -scale-x-100"></video>
+                    <canvas id="fallback-pip-canvas" width="320" height="180" class="hidden w-full h-full object-cover"></canvas>
+                    <div class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-[9px] font-bold text-rose-400 flex items-center gap-1">
+                        <span class="w-1.5 h-1.5 rounded-full bg-rose-500 rec-dot"></span> REC
+                    </div>
+                </div>
+                <div class="px-2.5 py-1 bg-slate-900 text-[10px] text-slate-300 font-medium truncate text-center">
+                    Kamera Pengawas Aktif
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- SCREEN 3: FINISHED SCREEN -->
+    <div id="finished-screen" class="hidden flex-1 flex items-center justify-center p-4">
+        <div class="max-w-md w-full bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-2xl">
+            <div class="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-3xl">
+                <i class="fa-solid fa-circle-check"></i>
+            </div>
+            <h2 class="text-xl font-bold text-white">Ujian Telah Selesai</h2>
+            <p class="text-xs text-slate-400 leading-relaxed">Jawaban dan rekaman sesi pengawasan Anda telah terkirim ke server Admin. Anda sekarang dapat menutup jendela browser ini.</p>
+            <div id="final-score-box" class="bg-slate-950 border border-slate-800 rounded-2xl p-4">
+                <p class="text-xs text-slate-400">Skor Evaluasi CBT</p>
+                <p id="final-score-text" class="text-2xl font-bold text-indigo-400 mt-1">-</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- VIOLATION / LOCK OVERLAY MODAL -->
+    <div id="violation-overlay" class="fixed inset-0 bg-rose-950/95 backdrop-blur-md z-50 hidden flex-col items-center justify-center p-6 text-center">
+        <div class="max-w-md w-full bg-slate-900 border-2 border-rose-500 rounded-3xl p-6 sm:p-8 shadow-2xl space-y-5">
+            <div class="w-16 h-16 rounded-full bg-rose-500/20 text-rose-500 flex items-center justify-center mx-auto text-3xl animate-bounce">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <div class="space-y-2">
+                <h2 id="violation-title" class="text-xl font-bold text-white">PELANGGARAN TERDETEKSI!</h2>
+                <p id="violation-desc" class="text-xs text-slate-300 leading-relaxed">Anda terdeteksi meninggalkan layar ujian atau keluar dari mode layar penuh. Aktivitas ini telah dilaporkan ke Admin.</p>
+            </div>
+            <div id="locked-notice" class="hidden bg-rose-500/20 border border-rose-500/40 rounded-xl p-3 text-xs text-rose-200 font-medium">
+                Akses ujian Anda telah DIKUNCI. Hubungi pengawas/admin untuk membuka kembali akses ujian Anda.
+            </div>
+            <button id="btn-resume-exam" onclick="resumeFullscreenAndExam()" class="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-sm transition">
+                Kembali ke Layar Penuh & Lanjutkan
+            </button>
+        </div>
+    </div>
+
+    <!-- PROCTOR MESSAGE ALERT MODAL -->
+    <div id="proctor-msg-modal" class="fixed top-5 left-1/2 -translate-x-1/2 bg-indigo-600 border border-indigo-400 text-white px-5 py-3.5 rounded-2xl shadow-2xl z-50 hidden items-center gap-3 max-w-md w-[90%]">
+        <i class="fa-solid fa-headset text-xl"></i>
+        <div class="flex-1">
+            <p class="text-[10px] font-bold uppercase tracking-wider text-indigo-200">Pesan dari Pengawas Ujian</p>
+            <p id="proctor-msg-text" class="text-xs font-medium mt-0.5">-</p>
+        </div>
+        <button onclick="dismissProctorMsg()" class="text-indigo-200 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+
+    <!-- CONFIRM FINISH MODAL (No window.confirm) -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl">
+            <h3 class="text-base font-bold text-white">Akhiri Sesi Ujian?</h3>
+            <p class="text-xs text-slate-400">Pastikan semua jawaban telah diperiksa. Anda tidak dapat kembali setelah mengakhiri ujian.</p>
+            <div class="flex gap-3 pt-2">
+                <button onclick="closeConfirmModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300">Batal</button>
+                <button onclick="finishExam()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white">Ya, Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Canvas for Camera Frame Snapshot Compression -->
+    <canvas id="snapshot-canvas" width="320" height="180" class="hidden"></canvas>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, addDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'exambrowser-pro-default';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let mediaStream = null;
+        let isSimulatedCamera = false;
+        let isExamRunning = false;
+        let isExamFinished = false;
+        let isLocked = false;
+        let warnings = 0;
+        let maxWarnings = 3;
+        let studentDocId = 'student_' + Math.random().toString(36).substring(2, 10);
+        let studentProfile = { name: '', nim: '', token: '' };
+        let examConfig = {
+            title: 'Ujian Akhir Semester - Pemrograman Web',
+            token: 'UJIAN2026',
+            maxWarnings: 3,
+            mode: 'builtin',
+            examUrl: ''
+        };
+        let lastProctorMsgTime = 0;
+        let streamInterval = null;
+        let timerInterval = null;
+        let timeLeftSeconds = 3600;
+
+        // BroadcastChannel untuk komunikasi instan lokal dengan tab Admin
+        const localChannel = new BroadcastChannel('examguard_sync_channel');
+
+        // Bank Soal CBT Bawaan
+        const sampleQuestions = [
+            {
+                q: "Protokol keamanan standar yang digunakan untuk mengenkripsi komunikasi antara browser klien dan server web adalah...",
+                options: ["HTTP", "FTP", "HTTPS (TLS/SSL)", "SMTP"],
+                answer: 2
+            },
+            {
+                q: "Dalam arsitektur aplikasi web modern, API browser manakah yang digunakan untuk meminta akses streaming kamera dan mikrofon pengguna?",
+                options: ["navigator.geolocation", "navigator.mediaDevices.getUserMedia()", "window.localStorage", "document.querySelector()"],
+                answer: 1
+            },
+            {
+                q: "Event JavaScript manakah yang paling tepat digunakan untuk mendeteksi ketika peserta ujian berpindah ke tab lain atau meminimalkan jendela browser?",
+                options: ["visibilitychange", "DOMContentLoaded", "onscroll", "onresize"],
+                answer: 0
+            },
+            {
+                q: "Apa fungsi utama atribut 'sandbox' pada elemen HTML <iframe> dalam sistem ujian berbasis web?",
+                options: ["Mempercepat loading gambar", "Membatasi hak akses skrip dan navigasi di dalam iframe demi keamanan", "Mengubah warna latar belakang halaman", "Menyimpan data ke database secara otomatis"],
+                answer: 1
+            },
+            {
+                q: "Metode JavaScript untuk meminta browser masuk ke tampilan layar penuh (Fullscreen) adalah...",
+                options: ["document.documentElement.requestFullscreen()", "window.openFull()", "screen.maximize()", "body.setFullScreen(true)"],
+                answer: 0
+            }
+        ];
+        let currentQuestionIdx = 0;
+        let userAnswers = new Array(sampleQuestions.length).fill(null);
+
+        // 1. Inisialisasi Kamera Peserta
+        window.initCamera = async () => {
+            const statusBadge = document.getElementById('cam-status-badge');
+            const errorBox = document.getElementById('cam-error-box');
+            const errorTitle = document.getElementById('cam-error-title');
+            const errorDesc = document.getElementById('cam-error-desc');
+            const startBtn = document.getElementById('btn-start-exam');
+
+            statusBadge.textContent = "Meminta Izin...";
+            statusBadge.className = "text-amber-400 font-semibold";
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error("Browser/iframe memblokir API kamera.");
+                }
+
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 320 }, height: { ideal: 180 }, facingMode: "user" },
+                    audio: false
+                });
+                isSimulatedCamera = false;
+                document.getElementById('preview-video').srcObject = mediaStream;
+                document.getElementById('active-video').srcObject = mediaStream;
+                document.getElementById('active-video').classList.remove('hidden');
+                document.getElementById('fallback-pip-canvas').classList.add('hidden');
+
+                statusBadge.textContent = "Kamera Siap ✓";
+                statusBadge.className = "text-emerald-400 font-semibold";
+                errorBox.classList.add('hidden');
+                startBtn.disabled = false;
+            } catch (err) {
+                console.warn("Camera access notice:", err.message || err);
+                statusBadge.textContent = "Akses Kamera Tertunda";
+                statusBadge.className = "text-rose-400 font-semibold";
+
+                if (err.name === 'NotAllowedError' || (err.message && err.message.includes('Permission'))) {
+                    errorTitle.textContent = "Izin Kamera Ditolak / Ditutup";
+                    errorDesc.textContent = "Izinkan kamera pada bilah alamat browser atau gunakan Kamera Virtual untuk pengujian.";
+                } else {
+                    errorTitle.textContent = "Perangkat Kamera Tidak Ditemukan";
+                    errorDesc.textContent = "Pastikan webcam terpasang atau gunakan mode Kamera Virtual.";
+                }
+
+                errorBox.classList.remove('hidden');
+                startBtn.disabled = true;
+            }
+        };
+
+        // Mode Kamera Virtual jika environment preview memblokir hardware webcam
+        window.enableFallbackCamera = () => {
+            isSimulatedCamera = true;
+            mediaStream = null;
+            const statusBadge = document.getElementById('cam-status-badge');
+            const errorBox = document.getElementById('cam-error-box');
+            const startBtn = document.getElementById('btn-start-exam');
+
+            statusBadge.textContent = "Kamera Virtual Aktif ✓";
+            statusBadge.className = "text-indigo-400 font-semibold";
+            errorBox.classList.add('hidden');
+            startBtn.disabled = false;
+
+            document.getElementById('active-video').classList.add('hidden');
+            document.getElementById('fallback-pip-canvas').classList.remove('hidden');
+            drawSimulatedFrame(document.getElementById('fallback-pip-canvas'));
+        };
+
+        function drawSimulatedFrame(targetCanvas) {
+            if (!targetCanvas) return;
+            const ctx = targetCanvas.getContext('2d');
+            const w = targetCanvas.width;
+            const h = targetCanvas.height;
+
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, w, h);
+
+            // Grid latar
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < w; x += 20) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+            }
+            for (let y = 0; y < h; y += 20) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+            }
+
+            // Siluet avatar peserta
+            ctx.fillStyle = '#334155';
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2 - 14, 22, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(w / 2, h / 2 + 42, 38, Math.PI, 0);
+            ctx.fill();
+
+            // Timestamp & label
+            ctx.fillStyle = '#818cf8';
+            ctx.font = 'bold 11px Inter, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('VIRTUAL PROCTOR CAM', w / 2, 22);
+
+            ctx.fillStyle = '#94a3b8';
+            ctx.font = '10px monospace';
+            ctx.fillText(new Date().toLocaleTimeString('id-ID'), w / 2, h - 10);
+        }
+
+        // 2. Inisialisasi Koneksi Firebase / Sync
+        async function initSync() {
+            if (firebaseConfig) {
+                try {
+                    const app = initializeApp(firebaseConfig);
+                    db = getFirestore(app);
+                    auth = getAuth(app);
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    currentUser = auth.currentUser;
+
+                    // Dengarkan konfigurasi ujian dari Admin
+                    const configRef = doc(db, 'artifacts', appId, 'public', 'data', 'exam_config', 'active_session');
+                    onSnapshot(configRef, (snap) => {
+                        if (snap.exists()) {
+                            examConfig = { ...examConfig, ...snap.data() };
+                            maxWarnings = examConfig.maxWarnings || 3;
+                            document.getElementById('max-warning-count').textContent = maxWarnings;
+                        }
+                    });
+                } catch (e) {
+                    console.error("Firebase client init error:", e);
+                }
+            }
+            localChannel.postMessage({ type: 'REQUEST_CONFIG' });
+        }
+
+        // Listener Perintah Admin via BroadcastChannel
+        localChannel.onmessage = (event) => {
+            const { type, targetId, command, payload } = event.data;
+            if (type === 'CONFIG_UPDATE' && payload) {
+                examConfig = { ...examConfig, ...payload };
+                maxWarnings = examConfig.maxWarnings || 3;
+                document.getElementById('max-warning-count').textContent = maxWarnings;
+            } else if (type === 'ADMIN_COMMAND' && targetId === studentDocId) {
+                applyAdminCommand(command);
+            }
+        };
+
+        function applyAdminCommand(cmd) {
+            if (typeof cmd.warnings === 'number') {
+                warnings = cmd.warnings;
+                updateWarningUI();
+            }
+            if (typeof cmd.isLocked === 'boolean') {
+                isLocked = cmd.isLocked;
+                if (isLocked) {
+                    showViolationScreen("AKSES DIKUNCI ADMIN", "Pengawas ujian telah mengunci layar ujian Anda.", true);
+                } else {
+                    document.getElementById('violation-overlay').classList.add('hidden');
+                    document.getElementById('violation-overlay').classList.remove('flex');
+                }
+            }
+            if (cmd.proctorMessage && cmd.proctorMessage.timestamp > lastProctorMsgTime) {
+                lastProctorMsgTime = cmd.proctorMessage.timestamp;
+                document.getElementById('proctor-msg-text').textContent = cmd.proctorMessage.text;
+                const modal = document.getElementById('proctor-msg-modal');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        window.dismissProctorMsg = () => {
+            document.getElementById('proctor-msg-modal').classList.add('hidden');
+            document.getElementById('proctor-msg-modal').classList.remove('flex');
+        };
+
+        // 3. Memulai Sesi Ujian & Mengaktifkan Kunci Browser
+        window.startExamSession = async (e) => {
+            e.preventDefault();
+            if (!mediaStream && !isSimulatedCamera) return;
+
+            const name = document.getElementById('input-name').value.trim();
+            const nim = document.getElementById('input-nim').value.trim();
+            const token = document.getElementById('input-token').value.trim().toUpperCase();
+
+            if (examConfig.token && token !== examConfig.token.toUpperCase()) {
+                const tokenInput = document.getElementById('input-token');
+                tokenInput.classList.add('border-rose-500');
+                setTimeout(() => tokenInput.classList.remove('border-rose-500'), 1500);
+                return;
+            }
+
+            studentProfile = { name, nim, token };
+            isExamRunning = true;
+
+            // Masuk ke mode Fullscreen
+            try {
+                if (document.documentElement.requestFullscreen) {
+                    await document.documentElement.requestFullscreen();
+                }
+            } catch (err) {
+                console.warn("Fullscreen request bypassed/restricted:", err);
+            }
+
+            // Ganti tampilan ke layar ujian
+            document.getElementById('login-screen').classList.add('hidden');
+            document.getElementById('exam-screen').classList.remove('hidden');
+            document.getElementById('exam-header-title').textContent = examConfig.title;
+            document.getElementById('exam-student-info').textContent = `${name} (${nim})`;
+            document.getElementById('max-warning-count').textContent = maxWarnings;
+
+            if (examConfig.mode === 'url' && examConfig.examUrl) {
+                document.getElementById('builtin-exam-container').classList.add('hidden');
+                const iframe = document.getElementById('external-exam-frame');
+                iframe.src = examConfig.examUrl;
+                iframe.classList.remove('hidden');
+            } else {
+                renderQuestion();
+            }
+
+            // Dengarkan perubahan dokumen peserta dari Admin (misal: kunci layar, pesan)
+            if (db && currentUser) {
+                const studentRef = doc(db, 'artifacts', appId, 'public', 'data', 'exam_students', studentDocId);
+                onSnapshot(studentRef, (snap) => {
+                    if (snap.exists()) {
+                        applyAdminCommand(snap.data());
+                    }
+                });
+            }
+
+            // Mulai streaming frame kamera & heartbeat ke Admin setiap 2.5 detik
+            sendCameraTelemetry();
+            streamInterval = setInterval(sendCameraTelemetry, 2500);
+
+            // Mulai hitung mundur waktu ujian
+            timerInterval = setInterval(updateTimer, 1000);
+        };
+
+        // 4. Mengambil Frame Kamera & Mengirim ke Admin
+        async function sendCameraTelemetry() {
+            if (!isExamRunning || isExamFinished) return;
+
+            let frameDataUrl = null;
+            const video = document.getElementById('active-video');
+            const canvas = document.getElementById('snapshot-canvas');
+            if (isSimulatedCamera) {
+                drawSimulatedFrame(canvas);
+                drawSimulatedFrame(document.getElementById('fallback-pip-canvas'));
+                frameDataUrl = canvas.toDataURL('image/jpeg', 0.6);
+            } else if (video && video.readyState >= 2) {
+                const ctx = canvas.getContext('2d');
+                ctx.save();
+                ctx.scale(-1, 1);
+                ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+                ctx.restore();
+                frameDataUrl = canvas.toDataURL('image/jpeg', 0.45);
+            }
+
+            const answeredCount = userAnswers.filter(a => a !== null).length;
+            const progressText = examConfig.mode === 'url' ? 'Mode URL' : `Soal ${answeredCount}/${sampleQuestions.length}`;
+
+            const payload = {
+                id: studentDocId,
+                name: studentProfile.name,
+                nim: studentProfile.nim,
+                status: 'active',
+                warnings: warnings,
+                isLocked: isLocked,
+                progress: progressText,
+                cameraFrame: frameDataUrl,
+                lastSeen: Date.now()
+            };
+
+            localChannel.postMessage({ type: 'STUDENT_UPDATE', payload });
+
+            if (db && currentUser) {
+                try {
+                    const studentRef = doc(db, 'artifacts', appId, 'public', 'data', 'exam_students', studentDocId);
+                    await setDoc(studentRef, payload, { merge: true });
+                } catch (e) {
+                    console.error("Telemetry sync error:", e);
+                }
+            }
+        }
+
+        // 5. Sistem Deteksi Kecurangan (Anti-Cheat / Lockdown)
+        function triggerViolation(reason, severity = 'medium') {
+            if (!isExamRunning || isExamFinished || isLocked) return;
+
+            warnings += 1;
+            updateWarningUI();
+
+            if (warnings >= maxWarnings) {
+                isLocked = true;
+            }
+
+            const logEntry = {
+                studentId: studentDocId,
+                studentName: `${studentProfile.name} (${studentProfile.nim})`,
+                message: `${reason} (Pelanggaran ke-${warnings})`,
+                severity: isLocked ? 'high' : severity,
+                timestamp: Date.now()
+            };
+
+            localChannel.postMessage({ type: 'VIOLATION_LOG', payload: logEntry });
+            sendCameraTelemetry();
+
+            if (db && currentUser) {
+                addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'exam_logs'), logEntry).catch(() => {});
+            }
+
+            showViolationScreen(
+                isLocked ? "UJIAN DIKUNCI OTOMATIS" : "PERINGATAN KEAMANAN!",
+                reason,
+                isLocked
+            );
+        }
+
+        function showViolationScreen(title, desc, lockedState) {
+            const overlay = document.getElementById('violation-overlay');
+            document.getElementById('violation-title').textContent = title;
+            document.getElementById('violation-desc').textContent = desc;
+
+            const lockedNotice = document.getElementById('locked-notice');
+            const resumeBtn = document.getElementById('btn-resume-exam');
+
+            if (lockedState) {
+                lockedNotice.classList.remove('hidden');
+                resumeBtn.classList.add('hidden');
+            } else {
+                lockedNotice.classList.add('hidden');
+                resumeBtn.classList.remove('hidden');
+            }
+
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        window.resumeFullscreenAndExam = async () => {
+            if (isLocked) return;
+            try {
+                if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+                    await document.documentElement.requestFullscreen();
+                }
+            } catch (e) {}
+            document.getElementById('violation-overlay').classList.add('hidden');
+            document.getElementById('violation-overlay').classList.remove('flex');
+        };
+
+        function updateWarningUI() {
+            const countEl = document.getElementById('warning-count');
+            countEl.textContent = warnings;
+            countEl.className = warnings > 0 ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold';
+        }
+
+        // Deteksi perpindahan tab / minimize browser
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && isExamRunning && !isExamFinished) {
+                triggerViolation("Peserta meninggalkan halaman ujian / berpindah tab browser!", "high");
+            }
+        });
+
+        // Deteksi keluar dari mode Fullscreen
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && isExamRunning && !isExamFinished) {
+                triggerViolation("Peserta keluar dari mode Layar Penuh (Fullscreen)!", "high");
+            }
+        });
+
+        // Blokir klik kanan & pintasan keyboard curang (Ctrl+C, Ctrl+V, Alt+Tab, F12, PrintScreen)
+        document.addEventListener('contextmenu', e => e.preventDefault());
+        document.addEventListener('keydown', (e) => {
+            if (!isExamRunning || isExamFinished) return;
+            if (
+                e.key === 'F12' ||
+                (e.ctrlKey && ['c', 'v', 'x', 'u', 's', 'p', 'a'].includes(e.key.toLowerCase())) ||
+                (e.ctrlKey && e.shiftKey && ['i', 'j', 'c'].includes(e.key.toLowerCase())) ||
+                e.altKey
+            ) {
+                e.preventDefault();
+                triggerViolation(`Percobaan menggunakan pintasan terlarang (${e.key})!`, "medium");
+            }
+        });
+
+        // 6. Navigasi Soal CBT Bawaan
+        function renderQuestion() {
+            const q = sampleQuestions[currentQuestionIdx];
+            document.getElementById('question-number').textContent = `Soal ${currentQuestionIdx + 1} dari ${sampleQuestions.length}`;
+            document.getElementById('question-text').textContent = q.q;
+
+            const optionsList = document.getElementById('options-list');
+            optionsList.innerHTML = q.options.map((opt, idx) => {
+                const isSelected = userAnswers[currentQuestionIdx] === idx;
+                return `
+                <button onclick="selectAnswer(${idx})" class="w-full text-left p-3.5 rounded-xl border transition flex items-center gap-3 ${isSelected ? 'bg-indigo-600/20 border-indigo-500 text-white' : 'bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700'}">
+                    <span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400'}">
+                        ${String.fromCharCode(65 + idx)}
+                    </span>
+                    <span class="text-sm">${opt}</span>
+                </button>`;
+            }).join('');
+
+            document.getElementById('btn-prev').disabled = currentQuestionIdx === 0;
+            document.getElementById('btn-next').textContent = currentQuestionIdx === sampleQuestions.length - 1 ? 'Selesai Ujian' : 'Selanjutnya';
+
+            const dots = document.getElementById('question-dots');
+            dots.innerHTML = sampleQuestions.map((_, idx) => {
+                const answered = userAnswers[idx] !== null;
+                const active = idx === currentQuestionIdx;
+                return `<span class="w-2.5 h-2.5 rounded-full ${active ? 'bg-indigo-400 scale-125' : answered ? 'bg-emerald-500' : 'bg-slate-700'}"></span>`;
+            }).join('');
+        }
+
+        window.selectAnswer = (idx) => {
+            userAnswers[currentQuestionIdx] = idx;
+            renderQuestion();
+        };
+
+        window.prevQuestion = () => {
+            if (currentQuestionIdx > 0) {
+                currentQuestionIdx--;
+                renderQuestion();
+            }
+        };
+
+        window.nextQuestion = () => {
+            if (currentQuestionIdx < sampleQuestions.length - 1) {
+                currentQuestionIdx++;
+                renderQuestion();
+            } else {
+                confirmFinishExam();
+            }
+        };
+
+        function updateTimer() {
+            if (timeLeftSeconds <= 0) {
+                finishExam();
+                return;
+            }
+            timeLeftSeconds--;
+            const mins = String(Math.floor(timeLeftSeconds / 60)).padStart(2, '0');
+            const secs = String(timeLeftSeconds % 60).padStart(2, '0');
+            document.getElementById('exam-timer').textContent = `${mins}:${secs}`;
+        }
+
+        window.confirmFinishExam = () => {
+            document.getElementById('confirm-modal').classList.remove('hidden');
+            document.getElementById('confirm-modal').classList.add('flex');
+        };
+
+        window.closeConfirmModal = () => {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            document.getElementById('confirm-modal').classList.remove('flex');
+        };
+
+        window.finishExam = async () => {
+            closeConfirmModal();
+            isExamFinished = true;
+            isExamRunning = false;
+            clearInterval(streamInterval);
+            clearInterval(timerInterval);
+
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+            }
+
+            // Matikan kamera
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(t => t.stop());
+            }
+
+            // Hitung skor jika menggunakan CBT internal
+            let scoreText = "Terkirim ke Sistem Eksternal";
+            if (examConfig.mode === 'builtin') {
+                let correct = 0;
+                sampleQuestions.forEach((q, idx) => {
+                    if (userAnswers[idx] === q.answer) correct++;
+                });
+                const score = Math.round((correct / sampleQuestions.length) * 100);
+                scoreText = `${score} / 100 (${correct} Benar)`;
+            }
+
+            const finalPayload = {
+                id: studentDocId,
+                name: studentProfile.name,
+                nim: studentProfile.nim,
+                status: 'finished',
+                progress: 'Selesai',
+                cameraFrame: null,
+                lastSeen: Date.now()
+            };
+
+            localChannel.postMessage({ type: 'STUDENT_UPDATE', payload: finalPayload });
+            if (db && currentUser) {
+                const studentRef = doc(db, 'artifacts', appId, 'public', 'data', 'exam_students', studentDocId);
+                await setDoc(studentRef, finalPayload, { merge: true }).catch(() => {});
+            }
+
+            document.getElementById('exam-screen').classList.add('hidden');
+            document.getElementById('final-score-text').textContent = scoreText;
+            document.getElementById('finished-screen').classList.remove('hidden');
+        };
+
+        // Jalankan pengecekan kamera & koneksi saat halaman dimuat
+        window.addEventListener('DOMContentLoaded', () => {
+            initSync();
+            initCamera();
+        });
+    </script>
+</body>
+</html>
